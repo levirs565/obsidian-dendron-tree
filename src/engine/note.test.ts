@@ -1,5 +1,12 @@
 import type { Stat, TFile, Vault } from "obsidian";
-import { Note, NoteTree, generateNoteTitle, isUseTitleCase } from "./note";
+import {
+  Note,
+  NoteTree,
+  generateNoteTitle,
+  getTreeFileName,
+  isTreeFileExtension,
+  isUseTitleCase,
+} from "./note";
 import { parsePath } from "../path";
 
 describe("note title", () => {
@@ -182,6 +189,45 @@ describe("tree class", () => {
     expect(tree.getFromFileName("abc.def.jkl")?.name).toBe("jkl");
     expect(tree.getFromFileName("abc.def.ghi")?.name).toBe("ghi");
     expect(tree.getFromFileName("abc.def.mno")).toBeUndefined();
+  });
+
+  it("recognizes supported tree file extensions case-insensitively", () => {
+    for (const extension of ["md", "canvas", "base", "MD", "Canvas", "BASE"]) {
+      expect(isTreeFileExtension(extension)).toBe(true);
+    }
+    expect(isTreeFileExtension("txt")).toBe(false);
+    expect(isTreeFileExtension(undefined)).toBe(false);
+  });
+
+  it("adds markdown canvas and base files without conflicts", () => {
+    const tree = new NoteTree();
+    const markdownFile = createTFile("abc.md");
+    const canvasFile = createTFile("abc.canvas");
+    const baseFile = createTFile("abc.base");
+
+    for (const file of [markdownFile, canvasFile, baseFile]) tree.addFile(file);
+
+    expect(tree.getFromFileName("abc")?.file).toBe(markdownFile);
+    expect(tree.getFromFileName("abc⧉canvas")?.file).toBe(canvasFile);
+    expect(tree.getFromFileName("abc⧉base")?.file).toBe(baseFile);
+    expect(tree.root.children.map((note) => note.title).sort()).toEqual([
+      "Abc",
+      "Abc (base)",
+      "Abc (canvas)",
+    ]);
+  });
+
+  it("uses extension-specific tree names hierarchically and strips them from paths", () => {
+    const tree = new NoteTree();
+    const baseFile = createTFile("abc.def.BASE");
+    tree.addFile(baseFile);
+
+    expect(getTreeFileName(baseFile)).toBe("abc.def⧉base");
+    const note = tree.getFromFileName("abc.def⧉base");
+    expect(note?.file).toBe(baseFile);
+    expect(note?.getPath()).toBe("abc.def");
+    expect(note?.getPath(true)).toBe("abc.def");
+    expect(note?.title).toBe("Def (base)");
   });
   it("get note using blank path", () => {
 

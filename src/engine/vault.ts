@@ -1,5 +1,5 @@
 import { App, TAbstractFile, TFile, TFolder } from "obsidian";
-import { NoteMetadata, NoteTree } from "./note";
+import { NoteMetadata, NoteTree, getTreeFileName, isTreeFileExtension } from "./note";
 import { InvalidRootModal } from "../modal/invalid-root";
 import { generateUUID, getFolderFile } from "../utils";
 import { ParsedPath } from "../path";
@@ -55,9 +55,9 @@ export class DendronVault {
   }
 
   async generateFronmatter(file: TFile) {
-    if (!this.isNote(file.extension)) return;
+    if (!file.extension || file.extension.toLowerCase() !== "md") return;
 
-    const note = this.tree.getFromFileName(file.basename);
+    const note = this.tree.getFromFileName(getTreeFileName(file));
 
     if (!note) return false;
 
@@ -71,7 +71,7 @@ export class DendronVault {
   }
 
   isNote(extension: string) {
-    return extension === "md";
+    return isTreeFileExtension(extension);
   }
 
   onFileCreated(file: TAbstractFile): boolean {
@@ -84,7 +84,7 @@ export class DendronVault {
   onMetadataChanged(file: TFile): boolean {
     if (!this.isNote(file.extension)) return false;
 
-    const note = this.tree.getFromFileName(file.basename);
+    const note = this.tree.getFromFileName(getTreeFileName(file));
     if (!note) return false;
 
     note.syncMetadata(this.resolveMetadata(file));
@@ -95,7 +95,7 @@ export class DendronVault {
   onFileDeleted(parsed: ParsedPath): boolean {
     if (!this.isNote(parsed.extension)) return false;
 
-    const note = this.tree.deleteByFileName(parsed.basename);
+    const note = this.tree.deleteByFileName(getTreeFileName(parsed.basename, parsed.extension));
     if (note?.parent) {
       note.syncMetadata(undefined);
     }
