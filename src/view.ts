@@ -28,6 +28,11 @@ export class DendronView extends ItemView {
     this.component = new Component({
       target: this.contentEl,
     });
+
+    const file = this.plugin.app.workspace.getActiveFile();
+    if (file && this.plugin.settings.autoReveal) {
+      setTimeout(() => this.plugin.revealFile(file), 0);
+    }
   }
 
   async onClose() {

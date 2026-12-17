@@ -101,7 +101,7 @@
     });
   }
 
-  type FocusNotesFunction = (pathNotes: Note[]) => void;
+  type FocusNotesFunction = (pathNotes: Note[]) => Promise<boolean>;
   const childrenFocus: Record<string, FocusNotesFunction> = {};
 
   export const focusNotes: FocusNotesFunction = async (pathNotes: Note[]) => {
@@ -109,18 +109,24 @@
 
     if (nextNote) {
       isCollapsed = false;
-      await tick();
 
-      const focusFN = childrenFocus[nextNote.name];
-      if (!focusFN) return;
+      let focusFN: FocusNotesFunction | undefined;
+      for (let i = 0; i < 20 && !focusFN; i++) {
+        await tick();
+        focusFN = childrenFocus[nextNote.name];
+        if (!focusFN) await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      if (!focusFN) return false;
 
       if (pathNotes.length === 0) await expandTransitionWaiter;
 
-      focusFN(pathNotes);
-    } else
-      headerElement.scrollIntoView({
-        block: "center",
-      });
+      return await focusFN(pathNotes);
+    }
+
+    headerElement.scrollIntoView({
+      block: "center",
+    });
+    return true;
   };
 
   interface $$Events {
