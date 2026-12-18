@@ -3,6 +3,8 @@ import { Note, NoteMetadata, NoteTree, getTreeFileName, isTreeFileExtension } fr
 import { InvalidRootModal } from "../modal/invalid-root";
 import { generateUUID, getFolderFile } from "../utils";
 import { ParsedPath } from "../path";
+import { planNamespaceMove } from "./namespace-move";
+import { rewriteVaultCanvasReferences } from "./canvas-references";
 
 export interface VaultConfig {
   path: string;
@@ -78,6 +80,62 @@ export class DendronVault {
 
   isNote(extension: string) {
     return isTreeFileExtension(extension);
+  }
+
+  async moveNamespace(source: Note, target: Note) {
+    const vaultFiles = this.folder.children.filter(
+      (child): child is TFile => child instanceof TFile
+    );
+    const plan = planNamespaceMove(source, target, vaultFiles);
+
+    if (plan.errors.length > 0) {
+      new Notice(
+        `Dendron Tree cannot move this namespace:\n${plan.errors.slice(0, 4).join("\n")}`,
+        10000
+      );
+      return false;
+    }
+
+    if (plan.renames.length === 0) {
+      new Notice("Dendron Tree: this namespace has no Markdown or Canvas files to move.");
+      return false;
+    }
+
+    const referenceRenames = plan.renames.map(({ oldPath, newPath }) => ({ oldPath, newPath }));
+    const oldSourcePath = source.getPath();
+    let renamedFiles = 0;
+
+    try {
+      for (const rename of plan.renames) {
+        await this.app.fileManager.renameFile(rename.file, rename.newPath);
+        renamedFiles++;
+      }
+    } catch (error) {
+      console.error("Dendron Tree namespace move failed", error);
+      new Notice(
+        `Dendron Tree: move failed after renaming ${renamedFiles} of ${plan.renames.length} files. The namespace may be partially moved.`,
+        10000
+      );
+      return false;
+    }
+
+    try {
+      await rewriteVaultCanvasReferences(this.app, referenceRenames);
+    } catch (error) {
+      console.error("Dendron Tree canvas reference rewrite failed", error);
+      new Notice(
+        "Dendron Tree: files were moved, but some Canvas references could not be updated.",
+        10000
+      );
+      return false;
+    }
+
+    new Notice(
+      `Dendron Tree: moved "${oldSourcePath}" to "${plan.newSourcePath}" (${plan.renames.length} file${
+        plan.renames.length === 1 ? "" : "s"
+      }).`
+    );
+    return true;
   }
 
   onFileCreated(file: TAbstractFile): boolean {

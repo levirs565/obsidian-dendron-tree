@@ -7,6 +7,8 @@
   import { OpenFileTarget, openFile } from "../utils";
   import { LookupModal } from "../modal/lookup";
   import { CreatableFileType, DendronVault } from "src/engine/vault";
+  import { isSyntheticTreeNote, validateNamespaceMoveEndpoints } from "../engine/namespace-move";
+  import { namespaceDragState } from "./drag-state";
   import { createEventDispatcher, tick } from "svelte";
 
   export let note: Note;
@@ -15,6 +17,7 @@
 
   let headerElement: HTMLDivElement;
   let isCollapsed = true;
+  let isDropTarget = false;
   $: isActive = note.file && $activeFile === note.file;
 
   const icon: Action = function (node) {
@@ -44,6 +47,57 @@
   function openLookup(fileType: CreatableFileType) {
     const { app, workspace } = getPlugin();
     new LookupModal(app, workspace, note.getPath(true), fileType).open();
+  }
+
+  function canDragNote() {
+    return !isRoot && !isSyntheticTreeNote(note);
+  }
+
+  function canDropDraggedNote() {
+    if (!namespaceDragState.current || namespaceDragState.current.vault !== vault) return false;
+    return validateNamespaceMoveEndpoints(namespaceDragState.current.note, note).length === 0;
+  }
+
+  function onDragStart(e: DragEvent) {
+    if (!canDragNote()) {
+      e.preventDefault();
+      return;
+    }
+
+    namespaceDragState.current = { note, vault };
+    if (e.dataTransfer) {
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", note.getPath(true));
+    }
+  }
+
+  function onDragEnd() {
+    namespaceDragState.current = undefined;
+  }
+
+  function onDragOver(e: DragEvent) {
+    if (!canDropDraggedNote()) {
+      isDropTarget = false;
+      return;
+    }
+
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+    isDropTarget = true;
+  }
+
+  function onDragLeave() {
+    isDropTarget = false;
+  }
+
+  async function onDrop(e: DragEvent) {
+    isDropTarget = false;
+    if (!canDropDraggedNote() || !namespaceDragState.current) return;
+
+    e.preventDefault();
+    const source = namespaceDragState.current;
+    namespaceDragState.current = undefined;
+    await vault.moveNamespace(source.note, note);
   }
 
   function openMenu(e: MouseEvent) {
@@ -161,6 +215,13 @@
       isCollapsed = false;
     }}
     on:contextmenu={openMenu}
+    draggable={canDragNote()}
+    on:dragstart={onDragStart}
+    on:dragend={onDragEnd}
+    on:dragover={onDragOver}
+    on:dragleave={onDragLeave}
+    on:drop={onDrop}
+    class:is-drop-target={isDropTarget}
     bind:this={headerElement}
   >
     {#if note.children.length > 0}
@@ -198,6 +259,11 @@
 </div>
 
 <style>
+  .tree-item-self.is-drop-target {
+    background: var(--background-modifier-hover);
+    box-shadow: inset 0 0 0 1px var(--interactive-accent);
+  }
+
   .dendron-tree-not-found {
     background: rgb(var(--callout-warning));
     width: var(--size-4-2);
