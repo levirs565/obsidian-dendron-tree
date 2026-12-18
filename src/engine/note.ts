@@ -1,7 +1,6 @@
 import { TFile } from "obsidian";
 
 export const TREE_FILE_SUFFIXES: Record<string, string> = {
-  canvas: "⧉canvas",
   base: "⧉base",
 };
 
@@ -18,6 +17,7 @@ export function isTreeFileExtension(extension: string | undefined) {
   const normalizedExtension = extension?.toLowerCase();
   return (
     normalizedExtension === "md" ||
+    normalizedExtension === "canvas" ||
     (normalizedExtension !== undefined && TREE_FILE_SUFFIXES[normalizedExtension] !== undefined)
   );
 }
@@ -31,6 +31,7 @@ function stripTreeFileSuffix(name: string) {
 
 function getTreeFileType(originalName: string, extension?: string) {
   const normalizedExtension = extension?.toLowerCase();
+  if (normalizedExtension === "canvas") return normalizedExtension;
   if (normalizedExtension && TREE_FILE_SUFFIXES[normalizedExtension]) return normalizedExtension;
   return Object.keys(TREE_FILE_SUFFIXES).find((fileType) =>
     originalName.endsWith(TREE_FILE_SUFFIXES[fileType])
@@ -45,6 +46,7 @@ export class Note {
   name: string;
   children: Note[] = [];
   file?: TFile;
+  conflictingFile?: TFile;
   parent?: Note;
   title = "";
 
@@ -176,7 +178,27 @@ export class NoteTree {
         currentNote = note;
       }
 
-    currentNote.file = file;
+    const existingFile = currentNote.file;
+    if (!existingFile) {
+      currentNote.file = file;
+    } else {
+      const existingExtension = existingFile.extension?.toLowerCase();
+      const incomingExtension = file.extension?.toLowerCase();
+      const isCanonicalConflict =
+        existingExtension !== incomingExtension &&
+        (existingExtension === "md" || existingExtension === "canvas") &&
+        (incomingExtension === "md" || incomingExtension === "canvas");
+
+      if (!isCanonicalConflict) {
+        currentNote.file = file;
+      } else if (incomingExtension === "md") {
+        currentNote.file = file;
+        currentNote.conflictingFile = existingFile;
+      } else {
+        currentNote.conflictingFile = file;
+      }
+    }
+
     return currentNote;
   }
 
@@ -196,12 +218,22 @@ export class NoteTree {
     return currentNote;
   }
 
-  deleteByFileName(name: string) {
+  deleteByFileName(name: string, extension?: string) {
     const note = this.getFromFileName(name);
     if (!note) return;
 
-    note.file = undefined;
-    if (note.children.length == 0) {
+    const normalizedExtension = extension?.toLowerCase();
+    if (normalizedExtension) {
+      if (note.conflictingFile?.extension.toLowerCase() === normalizedExtension) {
+        note.conflictingFile = undefined;
+        return note;
+      }
+      if (note.file?.extension.toLowerCase() !== normalizedExtension) return undefined;
+    }
+
+    note.file = note.conflictingFile;
+    note.conflictingFile = undefined;
+    if (!note.file && note.children.length == 0) {
       let currentNote: Note | undefined = note;
       while (
         currentNote &&

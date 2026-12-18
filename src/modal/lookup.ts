@@ -1,7 +1,7 @@
 import { App, SuggestModal, getIcon } from "obsidian";
 import { Note } from "../engine/note";
 import { openFile } from "../utils";
-import { DendronVault } from "../engine/vault";
+import { CreatableFileType, DendronVault } from "../engine/vault";
 import { SelectVaultModal } from "./select-vault";
 import { DendronWorkspace } from "../engine/workspace";
 import { CreateNoteWarning } from "./create-note-warning";
@@ -12,7 +12,12 @@ interface LookupItem {
 }
 
 export class LookupModal extends SuggestModal<LookupItem | null> {
-  constructor(app: App, private workspace: DendronWorkspace, private initialQuery: string = "") {
+  constructor(
+    app: App,
+    private workspace: DendronWorkspace,
+    private initialQuery: string = "",
+    private fileType: CreatableFileType = "md"
+  ) {
     super(app);
     this.inputEl.addEventListener("keyup", (event) => {
       if (event.code === "Tab") {
@@ -79,7 +84,8 @@ export class LookupModal extends SuggestModal<LookupItem | null> {
       el.dataset["path"] = path;
     }
     el.createEl("div", { cls: "suggestion-content" }, (el) => {
-      el.createEl("div", { text: item?.note.title ?? "Create New", cls: "suggestion-title" });
+      const createLabel = this.fileType === "canvas" ? "Create New Canvas" : "Create New Note";
+      el.createEl("div", { text: item?.note.title ?? createLabel, cls: "suggestion-title" });
       el.createEl("small", {
         text: item
           ? path + (this.workspace.vaultList.length > 1 ? ` (${item.vault.config.name})` : "")
@@ -101,7 +107,7 @@ export class LookupModal extends SuggestModal<LookupItem | null> {
     const path = item ? item.note.getPath() : this.inputEl.value;
 
     const doCreateInternal = async (vault: DendronVault, path: string) => {
-      const file = await vault.createNote(path);
+      const file = await vault.createNote(path, this.fileType);
       return openFile(vault.app, file);
     };
 

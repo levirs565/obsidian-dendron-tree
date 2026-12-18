@@ -6,7 +6,7 @@
   import { activeFile, getPlugin, showVaultPath } from "../store";
   import { OpenFileTarget, openFile } from "../utils";
   import { LookupModal } from "../modal/lookup";
-  import { DendronVault } from "src/engine/vault";
+  import { CreatableFileType, DendronVault } from "src/engine/vault";
   import { createEventDispatcher, tick } from "svelte";
 
   export let note: Note;
@@ -25,10 +25,10 @@
     openFile(getPlugin().app, note.file, { openTarget: target });
   }
 
-  async function createCurrentNote() {
+  async function createCurrentNote(fileType: CreatableFileType) {
     const path = note.getPath(true);
     const plugin = getPlugin();
-    const file = await vault.createNote(path);
+    const file = await vault.createNote(path, fileType);
     openFile(plugin.app, file);
   }
 
@@ -41,9 +41,9 @@
       plugin.app.vault.delete(note.file);
   }
 
-  function openLookup() {
+  function openLookup(fileType: CreatableFileType) {
     const { app, workspace } = getPlugin();
-    new LookupModal(app, workspace, note.getPath(true)).open();
+    new LookupModal(app, workspace, note.getPath(true), fileType).open();
   }
 
   function openMenu(e: MouseEvent) {
@@ -77,12 +77,27 @@
 
     if (!note.file) {
       menu.addItem((item) => {
-        item.setTitle("Create Current Note").setIcon("create-new").onClick(createCurrentNote);
+        item
+          .setTitle("Create Current Markdown Note")
+          .setIcon("create-new")
+          .onClick(() => createCurrentNote("md"));
+      });
+      menu.addItem((item) => {
+        item
+          .setTitle("Create Current Canvas")
+          .setIcon("create-new")
+          .onClick(() => createCurrentNote("canvas"));
       });
     }
 
     menu.addItem((item) => {
-      item.setTitle("Create New Note").setIcon("plus").onClick(openLookup);
+      item
+        .setTitle("Create Markdown Child")
+        .setIcon("plus")
+        .onClick(() => openLookup("md"));
+    });
+    menu.addItem((item) => {
+      item.setTitle("Create Canvas Child").setIcon("plus").onClick(() => openLookup("canvas"));
     });
 
     if (note.file)

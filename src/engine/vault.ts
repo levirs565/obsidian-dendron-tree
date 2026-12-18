@@ -1,5 +1,5 @@
-import { App, TAbstractFile, TFile, TFolder } from "obsidian";
-import { NoteMetadata, NoteTree, getTreeFileName, isTreeFileExtension } from "./note";
+import { App, Notice, TAbstractFile, TFile, TFolder } from "obsidian";
+import { Note, NoteMetadata, NoteTree, getTreeFileName, isTreeFileExtension } from "./note";
 import { InvalidRootModal } from "../modal/invalid-root";
 import { generateUUID, getFolderFile } from "../utils";
 import { ParsedPath } from "../path";
@@ -8,6 +8,8 @@ export interface VaultConfig {
   path: string;
   name: string;
 }
+
+export type CreatableFileType = "md" | "canvas";
 
 export class DendronVault {
   folder: TFolder;
@@ -38,8 +40,11 @@ export class DendronVault {
     this.folder = root;
 
     for (const child of root.children)
-      if (child instanceof TFile && this.isNote(child.extension))
-        this.tree.addFile(child).syncMetadata(this.resolveMetadata(child));
+      if (child instanceof TFile && this.isNote(child.extension)) {
+        const note = this.tree.addFile(child);
+        if (note.file === child) note.syncMetadata(this.resolveMetadata(child));
+        this.noticeConflict(note);
+      }
 
     this.tree.sort();
     this.isIniatialized = true;
@@ -49,9 +54,10 @@ export class DendronVault {
     return await this.app.vault.createFolder(this.config.path);
   }
 
-  async createNote(baseName: string) {
-    const filePath = `${this.config.path}/${baseName}.md`;
-    return await this.app.vault.create(filePath, "");
+  async createNote(baseName: string, fileType: CreatableFileType = "md") {
+    const filePath = `${this.config.path}/${baseName}.${fileType}`;
+    const content = fileType === "canvas" ? '{"nodes":[],"edges":[]}' : "";
+    return await this.app.vault.create(filePath, content);
   }
 
   async generateFronmatter(file: TFile) {
@@ -77,7 +83,9 @@ export class DendronVault {
   onFileCreated(file: TAbstractFile): boolean {
     if (!(file instanceof TFile) || !this.isNote(file.extension)) return false;
 
-    this.tree.addFile(file, true).syncMetadata(this.resolveMetadata(file));
+    const note = this.tree.addFile(file, true);
+    if (note.file === file) note.syncMetadata(this.resolveMetadata(file));
+    this.noticeConflict(note);
     return true;
   }
 
@@ -85,7 +93,7 @@ export class DendronVault {
     if (!this.isNote(file.extension)) return false;
 
     const note = this.tree.getFromFileName(getTreeFileName(file));
-    if (!note) return false;
+    if (!note || note.file !== file) return false;
 
     note.syncMetadata(this.resolveMetadata(file));
     note.parent?.sortChildren(false);
@@ -95,10 +103,21 @@ export class DendronVault {
   onFileDeleted(parsed: ParsedPath): boolean {
     if (!this.isNote(parsed.extension)) return false;
 
-    const note = this.tree.deleteByFileName(getTreeFileName(parsed.basename, parsed.extension));
+    const note = this.tree.deleteByFileName(
+      getTreeFileName(parsed.basename, parsed.extension),
+      parsed.extension
+    );
     if (note?.parent) {
-      note.syncMetadata(undefined);
+      note.syncMetadata(note.file ? this.resolveMetadata(note.file) : undefined);
     }
     return true;
+  }
+
+  private noticeConflict(note: Note) {
+    if (!note.conflictingFile) return;
+    new Notice(
+      `Dendron Tree: "${note.getPath()}" has both Markdown and Canvas files. The Markdown file is shown; rename or delete one file.`,
+      10000
+    );
   }
 }

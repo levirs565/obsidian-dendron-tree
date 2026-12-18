@@ -199,22 +199,84 @@ describe("tree class", () => {
     expect(isTreeFileExtension(undefined)).toBe(false);
   });
 
-  it("adds markdown canvas and base files without conflicts", () => {
+  it("adds markdown canvas and base files in distinct namespaces", () => {
     const tree = new NoteTree();
     const markdownFile = createTFile("abc.md");
-    const canvasFile = createTFile("abc.canvas");
+    const canvasFile = createTFile("def.canvas");
     const baseFile = createTFile("abc.base");
 
     for (const file of [markdownFile, canvasFile, baseFile]) tree.addFile(file);
+    tree.getFromFileName("def")?.syncMetadata(undefined);
 
     expect(tree.getFromFileName("abc")?.file).toBe(markdownFile);
-    expect(tree.getFromFileName("abc⧉canvas")?.file).toBe(canvasFile);
+    expect(tree.getFromFileName("def")?.file).toBe(canvasFile);
+    expect(tree.getFromFileName("def⧉canvas")).toBeUndefined();
     expect(tree.getFromFileName("abc⧉base")?.file).toBe(baseFile);
     expect(tree.root.children.map((note) => note.title).sort()).toEqual([
       "Abc",
       "Abc (base)",
-      "Abc (canvas)",
+      "Def (canvas)",
     ]);
+  });
+
+  it("uses canvas files as canonical namespace nodes", () => {
+    const tree = new NoteTree();
+    const canvasFile = createTFile("soc.canvas");
+    const childFile = createTFile("soc.identities.md");
+
+    expect(getTreeFileName(canvasFile)).toBe("soc");
+    tree.addFile(canvasFile).syncMetadata(undefined);
+    tree.addFile(childFile);
+
+    const namespace = tree.getFromFileName("soc");
+    expect(namespace?.file).toBe(canvasFile);
+    expect(namespace?.title).toBe("Soc (canvas)");
+    expect(tree.getFromFileName("soc.identities")?.file).toBe(childFile);
+    expect(tree.getFromFileName("soc⧉canvas")).toBeUndefined();
+  });
+
+  it("prefers markdown when markdown and canvas conflict", () => {
+    for (const addMarkdownFirst of [true, false]) {
+      const tree = new NoteTree();
+      const markdownFile = createTFile("abc.md");
+      const canvasFile = createTFile("abc.canvas");
+      const files = addMarkdownFirst ? [markdownFile, canvasFile] : [canvasFile, markdownFile];
+
+      for (const file of files) tree.addFile(file);
+
+      const note = tree.getFromFileName("abc");
+      expect(note?.file).toBe(markdownFile);
+      expect(note?.conflictingFile).toBe(canvasFile);
+      expect(tree.root.children.filter((child) => child.name.startsWith("abc")).length).toBe(1);
+    }
+  });
+
+  it("promotes a conflicting canvas when markdown is deleted", () => {
+    const tree = new NoteTree();
+    const markdownFile = createTFile("abc.md");
+    const canvasFile = createTFile("abc.canvas");
+    tree.addFile(markdownFile);
+    tree.addFile(canvasFile);
+
+    tree.deleteByFileName("abc", "md");
+
+    const note = tree.getFromFileName("abc");
+    expect(note?.file).toBe(canvasFile);
+    expect(note?.conflictingFile).toBeUndefined();
+  });
+
+  it("removes a conflicting canvas without disturbing markdown", () => {
+    const tree = new NoteTree();
+    const markdownFile = createTFile("abc.md");
+    const canvasFile = createTFile("abc.canvas");
+    tree.addFile(canvasFile);
+    tree.addFile(markdownFile);
+
+    tree.deleteByFileName("abc", "canvas");
+
+    const note = tree.getFromFileName("abc");
+    expect(note?.file).toBe(markdownFile);
+    expect(note?.conflictingFile).toBeUndefined();
   });
 
   it("uses extension-specific tree names hierarchically and strips them from paths", () => {
