@@ -9,11 +9,15 @@
   import { CreatableFileType, DendronVault } from "src/engine/vault";
   import { isSyntheticTreeNote, validateNamespaceMoveEndpoints } from "../engine/namespace-move";
   import { namespaceDragState } from "./drag-state";
-  import { createEventDispatcher, tick } from "svelte";
+  import { createEventDispatcher, onMount, tick } from "svelte";
+  import { createFocusRegistry, FocusNotesFunction } from "./focus-registry";
 
   export let note: Note;
   export let isRoot: boolean = false;
   export let vault: DendronVault;
+  export let registerFocusNotes:
+    | ((name: string, focus: FocusNotesFunction) => () => void)
+    | undefined = undefined;
 
   let headerElement: HTMLDivElement;
   let isCollapsed = true;
@@ -170,10 +174,9 @@
     });
   }
 
-  type FocusNotesFunction = (pathNotes: Note[]) => Promise<boolean>;
-  const childrenFocus: Record<string, FocusNotesFunction> = {};
+  const childrenFocus = createFocusRegistry<string>();
 
-  export const focusNotes: FocusNotesFunction = async (pathNotes: Note[]) => {
+  export const focusNotes = async (pathNotes: Note[]) => {
     const nextNote = pathNotes.shift();
 
     if (nextNote) {
@@ -182,7 +185,7 @@
       let focusFN: FocusNotesFunction | undefined;
       for (let i = 0; i < 20 && !focusFN; i++) {
         await tick();
-        focusFN = childrenFocus[nextNote.name];
+        focusFN = childrenFocus.get(nextNote.name);
         if (!focusFN) await new Promise((resolve) => setTimeout(resolve, 25));
       }
       if (!focusFN) return false;
@@ -197,6 +200,8 @@
     });
     return true;
   };
+
+  onMount(() => registerFocusNotes?.(note.name, focusNotes));
 
   interface $$Events {
     openNote: CustomEvent<Note>;
@@ -252,7 +257,12 @@
       }}
     >
       {#each note.children as child (child.name)}
-        <svelte:self note={child} {vault} bind:focusNotes={childrenFocus[child.name]} on:openNote />
+        <svelte:self
+          note={child}
+          {vault}
+          registerFocusNotes={childrenFocus.register}
+          on:openNote
+        />
       {/each}
     </div>
   {/if}
