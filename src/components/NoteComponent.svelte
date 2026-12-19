@@ -2,10 +2,11 @@
   import type { Action } from "svelte/types/runtime/action";
   import { slide } from "svelte/transition";
   import { Note } from "../engine/note";
-  import { Menu, Platform, getIcon } from "obsidian";
+  import { Menu, Notice, Platform, getIcon } from "obsidian";
   import { activeFile, getPlugin, showVaultPath } from "../store";
   import { OpenFileTarget, openFile } from "../utils";
   import { LookupModal } from "../modal/lookup";
+  import { MoveNamespaceModal } from "../modal/move-namespace";
   import { CreatableFileType, DendronVault } from "src/engine/vault";
   import { isSyntheticTreeNote, validateNamespaceMoveEndpoints } from "../engine/namespace-move";
   import { namespaceDragState } from "./drag-state";
@@ -104,7 +105,21 @@
     await vault.moveNamespace(source.note, note);
   }
 
-  function openMenu(e: MouseEvent) {
+  function canMoveNote() {
+    return canDragNote();
+  }
+
+  function openMoveModal() {
+    new MoveNamespaceModal(getPlugin().app, vault, note).open();
+  }
+
+  async function copyPath() {
+    const path = note.file ? note.file.path : note.getPath();
+    await navigator.clipboard.writeText(path);
+    new Notice("Path copied to clipboard");
+  }
+
+  function buildMenu(): Menu {
     const menu = new Menu();
 
     if (note.file) {
@@ -133,6 +148,23 @@
       menu.addSeparator();
     }
 
+    if (!isRoot && canMoveNote()) {
+      menu.addItem((item) => {
+        item
+          .setTitle("Move namespace to…")
+          .setIcon("lucide-folder-input")
+          .onClick(openMoveModal);
+      });
+    }
+
+    if (!isRoot) {
+      menu.addItem((item) => {
+        item.setTitle("Copy path").setIcon("lucide-copy").onClick(() => void copyPath());
+      });
+    }
+
+    if (!isRoot) menu.addSeparator();
+
     if (!note.file) {
       menu.addItem((item) => {
         item
@@ -158,12 +190,68 @@
       item.setTitle("Create Canvas Child").setIcon("plus").onClick(() => openLookup("canvas"));
     });
 
-    if (note.file)
+    if (note.file) {
+      menu.addSeparator();
       menu.addItem((item) => {
         item.setTitle("Delete Note").setIcon("trash").onClick(deleteCurrentNote);
       });
+    }
 
-    menu.showAtMouseEvent(e);
+    return menu;
+  }
+
+  let lastMenuOpenTime = 0;
+
+  function menuAlreadyOpenRecently() {
+    return Date.now() - lastMenuOpenTime < 700;
+  }
+
+  function openMenu(e: MouseEvent) {
+    if (menuAlreadyOpenRecently()) return;
+    lastMenuOpenTime = Date.now();
+    buildMenu().showAtMouseEvent(e);
+  }
+
+  function openMenuAtPosition(x: number, y: number) {
+    if (menuAlreadyOpenRecently()) return;
+    lastMenuOpenTime = Date.now();
+    buildMenu().showAtPosition({ x, y });
+  }
+
+  let longPressTimer: number | undefined;
+  let longPressStart: { x: number; y: number } | null = null;
+  let suppressNextClick = false;
+
+  function clearLongPressTimer() {
+    if (longPressTimer !== undefined) {
+      clearTimeout(longPressTimer);
+      longPressTimer = undefined;
+    }
+  }
+
+  function onPointerDown(e: PointerEvent) {
+    if (e.pointerType === "mouse" || e.button !== 0) return;
+    clearLongPressTimer();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    longPressStart = { x: startX, y: startY };
+    longPressTimer = window.setTimeout(() => {
+      longPressTimer = undefined;
+      suppressNextClick = true;
+      openMenuAtPosition(startX, startY);
+    }, 500);
+  }
+
+  function onPointerMove(e: PointerEvent) {
+    if (longPressTimer === undefined || !longPressStart) return;
+    if (Math.hypot(e.clientX - longPressStart.x, e.clientY - longPressStart.y) > 10) {
+      clearLongPressTimer();
+    }
+  }
+
+  function onPointerEnd() {
+    clearLongPressTimer();
+    longPressStart = null;
   }
 
   let expandTransitionWaiter: Promise<void> = Promise.resolve();
@@ -215,11 +303,19 @@
     class="tree-item-self is-clickable mod-collapsible is-active"
     class:is-active={isActive}
     on:click={() => {
+      if (suppressNextClick) {
+        suppressNextClick = false;
+        return;
+      }
       dispatcher("openNote", note);
       openNoteFile(undefined);
       isCollapsed = false;
     }}
     on:contextmenu={openMenu}
+    on:pointerdown={onPointerDown}
+    on:pointermove={onPointerMove}
+    on:pointerup={onPointerEnd}
+    on:pointercancel={onPointerEnd}
     draggable={canDragNote()}
     on:dragstart={onDragStart}
     on:dragend={onDragEnd}
