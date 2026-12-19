@@ -8,17 +8,32 @@
 
   let pendingOpenNote: Note | null = null;
 
-  export function focusTo(vault: DendronVault, note: Note) {
+  export async function focusTo(
+    vault: DendronVault,
+    note: Note,
+    retryCount = 0
+  ): Promise<boolean> {
     if (pendingOpenNote === note) {
       pendingOpenNote = null;
-      return;
+      return true;
     }
     const vaultComponent = children[vault.config.name];
-    if (!vaultComponent) return;
+    if (!vaultComponent) {
+      if (retryCount < 20) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        return await focusTo(vault, note, retryCount + 1);
+      }
+      return false;
+    }
 
     const pathNotes = note.getPathNotes();
     pathNotes.shift();
-    vaultComponent.focusNotes(pathNotes);
+    const success = await vaultComponent.focusNotes(pathNotes);
+    if (!success && retryCount < 20) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      return await focusTo(vault, note, retryCount + 1);
+    }
+    return success;
   }
 
   function onOpenNote(e: CustomEvent<Note>) {

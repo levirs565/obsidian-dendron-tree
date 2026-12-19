@@ -8,6 +8,7 @@ import { parsePath } from "./path";
 import { DendronWorkspace } from "./engine/workspace";
 import { CustomResolver } from "./custom-resolver";
 import { CustomGraph } from "./custom-graph";
+import { getTreeFileName } from "./engine/note";
 
 export default class DendronTreePlugin extends Plugin {
   settings: DendronTreePluginSettings;
@@ -172,7 +173,7 @@ export default class DendronTreePlugin extends Plugin {
   revealFile(file: TFile) {
     const vault = this.workspace.findVaultByParent(file.parent);
     if (!vault) return;
-    const note = vault.tree.getFromFileName(file.basename);
+    const note = vault.tree.getFromFileName(getTreeFileName(file));
     if (!note) return;
     for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_DENDRON)) {
       if (!(leaf.view instanceof DendronView)) continue;
